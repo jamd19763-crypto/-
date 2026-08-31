@@ -1,10 +1,10 @@
 # ============================================================================
-# محرك البناء الخارق النهائي V2 - إصلاح مشكلة مجلد app
+# محرك البناء الخارق النهائي V3 - إعادة هيكلة المشروع وبناء APK
 # ============================================================================
-# هذا الملف يتعامل مع أي هيكل مشروع، حتى لو كان فك الضغط غير مكتمل
+# هذا الملف يتعامل مع أي هيكل مشروع، ويعيد تنظيمه إلى هيكل Android القياسي
 # ============================================================================
 
-name: Super Android Builder V2 (Fixed - Auto Detect & Create app/)
+name: Super Android Builder V3 (Ultimate Restructure & Build)
 
 on:
   push:
@@ -19,7 +19,7 @@ env:
 
 jobs:
   ultimate_build:
-    name: البناء الخارق - V2
+    name: إعادة الهيكلة والبناء الذكي
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -48,12 +48,12 @@ jobs:
           echo "✅ الأدوات جاهزة"
 
       # --------------------------------------------------------------
-      # 3. فك الضغط الذكي (محسن)
+      # 3. فك الضغط الذكي
       # --------------------------------------------------------------
-      - name: 📦 فك الضغط المحسن
+      - name: 📦 فك الضغط
         id: extract
         run: |
-          echo "🔍 البحث عن أي ملف مضغوط..."
+          echo "🔍 البحث عن ملف مضغوط..."
           TARGET_ARCHIVE=""
           for ext in zip ZIP rar RAR 7z 7Z tar.gz tgz tar TAR; do
             FILE=$(find . -maxdepth 2 -type f -name "*.$ext" | head -n 1)
@@ -64,7 +64,7 @@ jobs:
           done
 
           if [ -z "$TARGET_ARCHIVE" ]; then
-            echo "⚠️ لا يوجد ملف مضغوط، سيتم استخدام الملفات الموجودة."
+            echo "⚠️ لا يوجد ملف مضغوط، استخدام الملفات الموجودة."
             echo "archive_found=false" >> $GITHUB_OUTPUT
             exit 0
           fi
@@ -80,85 +80,67 @@ jobs:
             *.tar|*.TAR)  tar -xf "$TARGET_ARCHIVE" -C extracted_content/ ;;
           esac
 
-          echo "📂 محتويات extracted_content:"
-          ls -la extracted_content/
-
-          # البحث عن جذر المشروع الحقيقي
-          # نبحث عن مجلد يحتوي على build.gradle و app/
-          PROJECT_ROOT=$(find extracted_content -type f -name "build.gradle*" -exec dirname {} \; | head -n 1)
-          
-          if [ -n "$PROJECT_ROOT" ] && [ "$PROJECT_ROOT" != "." ] && [ "$PROJECT_ROOT" != "./" ]; then
-            echo "📂 تم تحديد جذر المشروع: $PROJECT_ROOT"
-            rsync -av --remove-source-files "$PROJECT_ROOT"/ ./
-          else
-            # إذا لم نجد، ننسخ كل شيء
-            echo "📂 لم يتم تحديد جذر، نسخ كل المحتويات..."
-            rsync -av --remove-source-files extracted_content/ ./
-          fi
-          
+          # نقل كل المحتويات إلى الجذر
+          rsync -av --remove-source-files extracted_content/ ./
           rm -rf extracted_content
-          echo "✅ تم فك الضغط ونقل الملفات"
+          echo "✅ تم فك الضغط"
           echo "archive_found=true" >> $GITHUB_OUTPUT
 
       # --------------------------------------------------------------
-      # 4. عرض هيكل المشروع بعد الفك
+      # 4. عرض الهيكل قبل إعادة الهيكلة
       # --------------------------------------------------------------
-      - name: 📋 عرض هيكل المشروع
+      - name: 📋 عرض الهيكل الحالي
         run: |
-          echo "📂 هيكل المشروع بعد الفك:"
+          echo "============================================================"
+          echo "📂 هيكل المشروع الحالي:"
+          echo "============================================================"
           ls -la
           echo ""
-          echo "📂 محتويات app/ (إن وجد):"
-          ls -la app/ 2>/dev/null || echo "app/ غير موجود ❌"
-          echo ""
-          echo "📂 محتويات src/ (إن وجد):"
+          echo "📂 محتويات src/:"
           ls -la src/ 2>/dev/null || echo "src/ غير موجود"
           echo ""
-          echo "📂 البحث عن build.gradle:"
-          find . -name "build.gradle*" -type f | head -10
+          echo "📂 محتويات app/:"
+          ls -la app/ 2>/dev/null || echo "app/ غير موجود"
+          echo "============================================================"
 
       # --------------------------------------------------------------
-      # 5. إنشاء مجلد app إذا كان مفقوداً
+      # 5. إعادة هيكلة المشروع إلى هيكل Android القياسي
       # --------------------------------------------------------------
-      - name: 🏗 إنشاء مجلد app إذا كان مفقوداً
+      - name: 🏗 إعادة هيكلة المشروع
         run: |
+          echo "🚀 بدء إعادة هيكلة المشروع..."
+          
+          # إذا لم يكن مجلد app موجوداً
           if [ ! -d app ]; then
-            echo "🚨 مجلد app غير موجود! سيتم إنشاؤه تلقائياً..."
+            echo "📂 مجلد app غير موجود، سيتم إنشاؤه..."
+            mkdir -p app
             
-            # البحث عن أي ملفات مصدر قد تكون موجودة في src/
-            if [ -d src ]; then
-              echo "📂 تم العثور على مجلد src/، سنستخدم محتوياته..."
+            # إذا كان هناك مجلد src يحتوي على main
+            if [ -d src/main ]; then
+              echo "📂 تم العثور على src/main، نقله إلى app/"
+              cp -r src/main/* app/ 2>/dev/null || true
+            fi
+            
+            # إذا كان هناك ملفات في الجذر (مثل MainActivity.kt خارج src)
+            # ننشئ الهيكل الأساسي
+            if [ ! -d app/src/main ]; then
               mkdir -p app/src/main/java/com/example/rafeeq
               mkdir -p app/src/main/res/values
               mkdir -p app/src/main/res/drawable
-              
-              # نسخ الملفات من src إلى app إذا كانت موجودة
-              if [ -d src/main/java ]; then
-                cp -r src/main/java/* app/src/main/java/ 2>/dev/null || true
-              fi
-              if [ -d src/main/res ]; then
-                cp -r src/main/res/* app/src/main/res/ 2>/dev/null || true
-              fi
-              if [ -f src/main/AndroidManifest.xml ]; then
-                cp src/main/AndroidManifest.xml app/src/main/ 2>/dev/null || true
-              fi
             fi
-            
-            # إذا كان هناك build.gradle.kts في الجذر، نستنتج أن المشروع يحتاج app/
-            if [ -f build.gradle.kts ] || [ -f build.gradle ]; then
-              echo "📄 build.gradle موجود في الجذر، سننشئ app/ متوافقاً معه..."
-            fi
-            
-            # إنشاء AndroidManifest.xml إذا لم يكن موجوداً
-            if [ ! -f app/src/main/AndroidManifest.xml ]; then
-              mkdir -p app/src/main
-              cat > app/src/main/AndroidManifest.xml << 'EOF'
+          fi
+
+          # التأكد من وجود AndroidManifest.xml
+          if [ ! -f app/src/main/AndroidManifest.xml ]; then
+            echo "📄 إنشاء AndroidManifest.xml"
+            mkdir -p app/src/main
+            cat > app/src/main/AndroidManifest.xml << 'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <application
                   android:allowBackup="true"
                   android:icon="@mipmap/ic_launcher"
-                  android:label="رفيق التالتة ثانوي"
+                  android:label="@string/app_name"
                   android:theme="@style/Theme.Material3.DayNight">
                   <activity
                       android:name=".MainActivity"
@@ -172,22 +154,24 @@ jobs:
               </application>
           </manifest>
           EOF
-            fi
-            
-            # إنشاء strings.xml
-            if [ ! -f app/src/main/res/values/strings.xml ]; then
-              mkdir -p app/src/main/res/values
-              cat > app/src/main/res/values/strings.xml << 'EOF'
+          fi
+
+          # التأكد من وجود strings.xml
+          if [ ! -f app/src/main/res/values/strings.xml ]; then
+            echo "📄 إنشاء strings.xml"
+            mkdir -p app/src/main/res/values
+            cat > app/src/main/res/values/strings.xml << 'EOF'
           <resources>
               <string name="app_name">رفيق التالتة ثانوي</string>
           </resources>
           EOF
-            fi
-            
-            # إنشاء MainActivity.kt إذا لم يكن موجوداً
-            if [ ! -f app/src/main/java/com/example/rafeeq/MainActivity.kt ] && [ ! -f app/src/main/java/com/example/MainActivity.kt ]; then
-              mkdir -p app/src/main/java/com/example/rafeeq
-              cat > app/src/main/java/com/example/rafeeq/MainActivity.kt << 'EOF'
+          fi
+
+          # التأكد من وجود MainActivity.kt
+          if [ ! -f app/src/main/java/com/example/rafeeq/MainActivity.kt ] && [ ! -f app/src/main/java/com/example/MainActivity.kt ]; then
+            echo "📄 إنشاء MainActivity.kt"
+            mkdir -p app/src/main/java/com/example/rafeeq
+            cat > app/src/main/java/com/example/rafeeq/MainActivity.kt << 'EOF'
           package com.example.rafeeq
 
           import android.os.Bundle
@@ -217,21 +201,16 @@ jobs:
               Greeting("طالب الثانوية")
           }
           EOF
-            fi
-            
-            echo "✅ تم إنشاء مجلد app/ وملفاته الأساسية"
-          else
-            echo "✅ مجلد app موجود"
           fi
-          
-          echo "📂 هيكل app بعد الإنشاء:"
-          find app -type f 2>/dev/null || echo "app/ لا يزال غير موجود"
+
+          echo "✅ تم إعادة هيكلة المشروع بنجاح"
 
       # --------------------------------------------------------------
-      # 6. إعداد gradle-wrapper.properties
+      # 6. إنشاء جميع ملفات Gradle اللازمة
       # --------------------------------------------------------------
-      - name: 🔧 إعداد gradle-wrapper.properties
+      - name: 📝 إنشاء ملفات Gradle
         run: |
+          echo "📝 إنشاء gradle-wrapper.properties"
           mkdir -p gradle/wrapper
           cat > gradle/wrapper/gradle-wrapper.properties << 'EOF'
           distributionBase=GRADLE_USER_HOME
@@ -242,13 +221,8 @@ jobs:
           zipStoreBase=GRADLE_USER_HOME
           zipStorePath=wrapper/dists
           EOF
-          echo "✅ gradle-wrapper.properties جاهز"
 
-      # --------------------------------------------------------------
-      # 7. إعداد gradle.properties
-      # --------------------------------------------------------------
-      - name: 📝 إعداد gradle.properties
-        run: |
+          echo "📝 إنشاء gradle.properties"
           cat > gradle.properties << 'EOF'
           org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8
           org.gradle.parallel=true
@@ -260,61 +234,10 @@ jobs:
           kotlin.compiler.execution.strategy=in-process
           googleServices.missing.passthrough=true
           EOF
-          echo "✅ gradle.properties جاهز"
 
-      # --------------------------------------------------------------
-      # 8. توليد gradlew
-      # --------------------------------------------------------------
-      - name: 🏗 توليد gradlew
-        run: |
-          if [ ! -f gradlew ]; then
-            gradle wrapper --gradle-version ${{ env.GRADLE_VERSION }}
-          fi
-          chmod +x gradlew
-          dos2unix gradlew 2>/dev/null || sed -i 's/\r$//' gradlew
-          echo "✅ gradlew جاهز"
-
-      # --------------------------------------------------------------
-      # 9. إعداد google-services.json
-      # --------------------------------------------------------------
-      - name: 🔧 إعداد google-services.json
-        run: |
-          mkdir -p app
-          if [ ! -f app/google-services.json ] && [ ! -f google-services.json ]; then
-            cat > app/google-services.json << 'EOF'
-          {
-            "project_info": {
-              "project_id": "dummy-project",
-              "project_number": "123456789"
-            },
-            "client": [
-              {
-                "client_info": {
-                  "mobilesdk_app_id": "1:123456789:android:abcdef",
-                  "android_client_info": {
-                    "package_name": "com.example.rafeeq"
-                  }
-                },
-                "api_key": [
-                  {
-                    "current_key": "AIzaSyDummyKey"
-                  }
-                ]
-              }
-            ]
-          }
-          EOF
-          fi
-          echo "✅ google-services.json جاهز"
-
-      # --------------------------------------------------------------
-      # 10. إعداد Version Catalog
-      # --------------------------------------------------------------
-      - name: 📋 إعداد libs.versions.toml
-        run: |
+          echo "📝 إنشاء libs.versions.toml"
           mkdir -p gradle
-          if [ ! -f gradle/libs.versions.toml ]; then
-            cat > gradle/libs.versions.toml << 'EOF'
+          cat > gradle/libs.versions.toml << 'EOF'
           [versions]
           agp = "9.1.1"
           kotlin = "2.2.10"
@@ -330,8 +253,6 @@ jobs:
           activityCompose = "1.10.1"
           retrofit = "2.12.0"
           moshiKotlin = "1.15.2"
-          coilCompose = "2.7.0"
-          datastorePreferences = "1.1.7"
 
           [libraries]
           androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -354,12 +275,11 @@ jobs:
           converter-moshi = { group = "com.squareup.retrofit2", name = "converter-moshi", version.ref = "retrofit" }
           moshi-kotlin = { group = "com.squareup.moshi", name = "moshi-kotlin", version.ref = "moshiKotlin" }
           moshi-kotlin-codegen = { group = "com.squareup.moshi", name = "moshi-kotlin-codegen", version.ref = "moshiKotlin" }
-          coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coilCompose" }
-          androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastorePreferences" }
           okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version = "4.10.0" }
           logging-interceptor = { group = "com.squareup.okhttp3", name = "logging-interceptor", version = "4.10.0" }
           kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version = "1.10.2" }
           kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version = "1.10.2" }
+          androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version = "1.1.7" }
 
           [plugins]
           android-application = { id = "com.android.application", version.ref = "agp" }
@@ -368,15 +288,9 @@ jobs:
           google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }
           secrets = { id = "com.google.android.libraries.mapsplatform.secrets-gradle-plugin", version.ref = "secretsGradlePlugin" }
           EOF
-          fi
 
-      # --------------------------------------------------------------
-      # 11. إعداد build.gradle.kts (الجذر)
-      # --------------------------------------------------------------
-      - name: 🔧 إعداد build.gradle.kts (الجذر)
-        run: |
-          if [ ! -f build.gradle.kts ] && [ ! -f build.gradle ]; then
-            cat > build.gradle.kts << 'EOF'
+          echo "📝 إنشاء build.gradle.kts (الجذر)"
+          cat > build.gradle.kts << 'EOF'
           plugins {
             alias(libs.plugins.android.application) apply false
             alias(libs.plugins.kotlin.compose) apply false
@@ -388,15 +302,9 @@ jobs:
             delete(rootProject.buildDir)
           }
           EOF
-          fi
 
-      # --------------------------------------------------------------
-      # 12. إعداد settings.gradle.kts
-      # --------------------------------------------------------------
-      - name: 🔧 إعداد settings.gradle.kts
-        run: |
-          if [ ! -f settings.gradle.kts ] && [ ! -f settings.gradle ]; then
-            cat > settings.gradle.kts << 'EOF'
+          echo "📝 إنشاء settings.gradle.kts"
+          cat > settings.gradle.kts << 'EOF'
           pluginManagement {
             repositories {
               google {
@@ -421,16 +329,9 @@ jobs:
           rootProject.name = "رفيق التالتة ثانوي"
           include(":app")
           EOF
-          fi
 
-      # --------------------------------------------------------------
-      # 13. إعداد app/build.gradle.kts
-      # --------------------------------------------------------------
-      - name: 🔧 إعداد app/build.gradle.kts
-        run: |
-          mkdir -p app
-          if [ ! -f app/build.gradle.kts ] && [ ! -f app/build.gradle ]; then
-            cat > app/build.gradle.kts << 'EOF'
+          echo "📝 إنشاء app/build.gradle.kts"
+          cat > app/build.gradle.kts << 'EOF'
           import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 
           plugins {
@@ -443,7 +344,7 @@ jobs:
 
           android {
             namespace = "com.example.rafeeq"
-            compileSdk { version = release(36) { minorApiLevel = 1 } }
+            compileSdk = 36
 
             defaultConfig {
               applicationId = "com.aistudio.lifebalance.thanawya"
@@ -469,12 +370,19 @@ jobs:
                 isMinifyEnabled = false
                 proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
               }
-              debug { signingConfig = signingConfigs.getByName("debugConfig") }
+              debug {
+                signingConfig = signingConfigs.getByName("debugConfig")
+                debuggable = true
+              }
             }
 
             compileOptions {
               sourceCompatibility = JavaVersion.VERSION_17
               targetCompatibility = JavaVersion.VERSION_17
+            }
+
+            kotlinOptions {
+              jvmTarget = "17"
             }
 
             buildFeatures {
@@ -545,10 +453,55 @@ jobs:
             ksp(libs.moshi.kotlin.codegen)
           }
           EOF
-          fi
+
+          echo "📝 إنشاء google-services.json"
+          mkdir -p app
+          cat > app/google-services.json << 'EOF'
+          {
+            "project_info": {
+              "project_id": "dummy-project",
+              "project_number": "123456789"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:123456789:android:abcdef",
+                  "android_client_info": {
+                    "package_name": "com.example.rafeeq"
+                  }
+                },
+                "api_key": [
+                  {
+                    "current_key": "AIzaSyDummyKey"
+                  }
+                ]
+              }
+            ]
+          }
+          EOF
+
+          echo "📝 إنشاء .env.example"
+          cat > .env.example << 'EOF'
+          GEMINI_API_KEY=YOUR_API_KEY_HERE
+          EOF
+          touch .env
+
+          echo "✅ جميع ملفات Gradle جاهزة"
 
       # --------------------------------------------------------------
-      # 14. إنشاء debug.keystore
+      # 7. توليد gradlew
+      # --------------------------------------------------------------
+      - name: 🏗 توليد gradlew
+        run: |
+          if [ ! -f gradlew ]; then
+            gradle wrapper --gradle-version ${{ env.GRADLE_VERSION }}
+          fi
+          chmod +x gradlew
+          dos2unix gradlew 2>/dev/null || sed -i 's/\r$//' gradlew
+          echo "✅ gradlew جاهز"
+
+      # --------------------------------------------------------------
+      # 8. إنشاء debug.keystore
       # --------------------------------------------------------------
       - name: 🔑 إنشاء debug.keystore
         run: |
@@ -560,37 +513,28 @@ jobs:
           echo "✅ debug.keystore جاهز"
 
       # --------------------------------------------------------------
-      # 15. إنشاء .env.example
+      # 9. عرض الهيكل النهائي
       # --------------------------------------------------------------
-      - name: 📝 إنشاء .env
-        run: |
-          touch .env
-          cat > .env.example << 'EOF'
-          GEMINI_API_KEY=YOUR_API_KEY_HERE
-          EOF
-
-      # --------------------------------------------------------------
-      # 16. التحقق النهائي من الهيكل
-      # --------------------------------------------------------------
-      - name: 🔍 التحقق النهائي من الهيكل
+      - name: 📋 عرض الهيكل النهائي
         run: |
           echo "============================================================"
-          echo "📂 هيكل المشروع النهائي:"
+          echo "📂 الهيكل النهائي للمشروع:"
           echo "============================================================"
-          tree -L 3 . 2>/dev/null || ls -laR
+          tree -L 3 . 2>/dev/null || find . -type f -name "*.gradle*" -o -name "*.kts" -o -name "*.xml" -o -name "*.kt" | head -30
           echo "============================================================"
           echo "✅ التحقق من الملفات الأساسية:"
-          [ -f build.gradle.kts ] && echo "✅ build.gradle.kts" || echo "❌ build.gradle.kts مفقود"
-          [ -f settings.gradle.kts ] && echo "✅ settings.gradle.kts" || echo "❌ settings.gradle.kts مفقود"
-          [ -f gradle/libs.versions.toml ] && echo "✅ gradle/libs.versions.toml" || echo "❌ gradle/libs.versions.toml مفقود"
-          [ -d app ] && echo "✅ app/" || echo "❌ app/ مفقود"
-          [ -f app/build.gradle.kts ] && echo "✅ app/build.gradle.kts" || echo "❌ app/build.gradle.kts مفقود"
+          [ -f build.gradle.kts ] && echo "✅ build.gradle.kts" || echo "❌"
+          [ -f settings.gradle.kts ] && echo "✅ settings.gradle.kts" || echo "❌"
+          [ -f gradle/libs.versions.toml ] && echo "✅ libs.versions.toml" || echo "❌"
+          [ -d app ] && echo "✅ app/" || echo "❌"
+          [ -f app/build.gradle.kts ] && echo "✅ app/build.gradle.kts" || echo "❌"
+          [ -f app/src/main/AndroidManifest.xml ] && echo "✅ AndroidManifest.xml" || echo "❌"
           echo "============================================================"
 
       # --------------------------------------------------------------
-      # 17. محاولة البناء
+      # 10. محاولة البناء
       # --------------------------------------------------------------
-      - name: 🔨 البناء (محاولة 1)
+      - name: 🔨 محاولة البناء 1
         id: build1
         continue-on-error: true
         run: |
@@ -598,7 +542,7 @@ jobs:
           ./gradlew clean assembleDebug --stacktrace --no-daemon --no-configuration-cache || true
           find . -name "*.apk" -type f
 
-      - name: 🔨 البناء (محاولة 2 - بدون اختبارات)
+      - name: 🔨 محاولة البناء 2 (بدون اختبارات)
         id: build2
         if: steps.build1.outcome == 'failure'
         continue-on-error: true
@@ -607,7 +551,7 @@ jobs:
           ./gradlew assembleDebug -x test -x lint --no-daemon --stacktrace --no-configuration-cache || true
           find . -name "*.apk" -type f
 
-      - name: 🔨 البناء (محاولة 3 - بدون توقيع)
+      - name: 🔨 محاولة البناء 3 (بدون توقيع)
         id: build3
         if: steps.build2.outcome == 'failure'
         continue-on-error: true
@@ -618,8 +562,17 @@ jobs:
           ./gradlew assembleDebug -x test -x lint --no-daemon --stacktrace --no-configuration-cache || true
           find . -name "*.apk" -type f
 
+      - name: 🔨 محاولة البناء 4 (استخدام gradle مباشرة)
+        id: build4
+        if: steps.build3.outcome == 'failure'
+        continue-on-error: true
+        run: |
+          echo "⚠️ محاولة البناء الرابعة (استخدام gradle مباشرة)..."
+          gradle assembleDebug --no-daemon --stacktrace || true
+          find . -name "*.apk" -type f
+
       # --------------------------------------------------------------
-      # 18. التحقق النهائي
+      # 11. التحقق النهائي
       # --------------------------------------------------------------
       - name: ✅ التحقق النهائي
         id: final_check
@@ -636,7 +589,7 @@ jobs:
           fi
 
       # --------------------------------------------------------------
-      # 19. رفع APK
+      # 12. رفع APK
       # --------------------------------------------------------------
       - name: 📤 رفع APK
         if: steps.final_check.outputs.status == 'success'
@@ -647,8 +600,21 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+      # --------------------------------------------------------------
+      # 13. عرض ملخص النجاح
+      # --------------------------------------------------------------
+      - name: ✅ ملخص النجاح
+        if: steps.final_check.outputs.status == 'success'
+        run: |
+          echo "============================================================"
+          echo "🎉🎉🎉 تم بناء التطبيق بنجاح! 🎉🎉🎉"
+          echo "============================================================"
+          echo "📱 يمكنك تحميل ملف APK من قسم Artifacts أعلاه."
+          echo "📅 التاريخ: $(date)"
+          echo "============================================================"
+
   # --------------------------------------------------------------
-  # المرحلة البديلة
+  # المرحلة البديلة (في حال فشل البناء الرئيسي)
   # --------------------------------------------------------------
   fallback_build:
     name: البناء البديل
@@ -672,7 +638,7 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
           
-      - name: 🔨 بناء تطبيق بسيط
+      - name: 🔨 بناء تطبيق بسيط كبديل
         run: |
           echo "🚀 إنشاء تطبيق بسيط كبديل..."
           mkdir -p app/src/main/res/values
@@ -734,3 +700,10 @@ jobs:
           path: "**/*.apk"
           retention-days: 7
           if-no-files-found: warn
+          
+      - name: 📊 ملخص البناء البديل
+        run: |
+          echo "============================================================"
+          echo "🔄 تم بناء تطبيق بديل (لأن المشروع الأصلي يحتاج إصلاحات)"
+          echo "📱 قم بتنزيل APK من Artifacts أعلاه"
+          echo "============================================================"
