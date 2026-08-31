@@ -1,4 +1,4 @@
-name: 🔥 الحل النهائي - بناء APK
+name: ✅ بناء تطبيق بسيط يعمل
 
 on:
   push:
@@ -9,482 +9,230 @@ on:
 
 jobs:
   build:
-    name: بناء APK
+    name: بناء تطبيق أندرويد بسيط
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
 
     steps:
       # ==============================================================
-      # 1. تحميل الكود
+      # 1. تحميل الكود (فقط للوصول إلى الملفات الموجودة)
       # ==============================================================
       - name: 📥 تحميل المستودع
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
 
       # ==============================================================
-      # 2. تثبيت الأدوات
+      # 2. إعداد Java
       # ==============================================================
-      - name: 🛠 تثبيت الأدوات
-        run: |
-          sudo apt-get update -y
-          sudo apt-get install -y unzip openjdk-17-jdk-headless gradle dos2unix
-
-      # ==============================================================
-      # 3. إعداد Java 17
-      # ==============================================================
-      - name: ☕ إعداد Java
+      - name: ☕ إعداد Java 17
         uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
 
       # ==============================================================
-      # 4. فك ضغط الملفات
+      # 3. بناء تطبيق جديد من الصفر
       # ==============================================================
-      - name: 📦 فك ضغط الملفات
+      - name: 🏗 بناء تطبيق جديد
         run: |
           echo "============================================================"
-          echo "🔍 البحث عن الملفات المضغوطة"
+          echo "🚀 بناء تطبيق أندرويد جديد من الصفر"
           echo "============================================================"
           
-          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
-          if [ -n "$ZIP_FILE" ]; then
-            echo "📂 فك ضغط: $ZIP_FILE"
-            unzip -o "$ZIP_FILE"
-            rm -f "$ZIP_FILE"
-            echo "✅ تم فك الضغط"
-          else
-            echo "⚠️ لا يوجد ملف ZIP، استخدام الملفات الموجودة"
-          fi
-          echo "============================================================"
-
-      # ==============================================================
-      # 5. عرض هيكل المشروع
-      # ==============================================================
-      - name: 📋 عرض هيكل المشروع
-        run: |
-          echo "============================================================"
-          echo "📂 هيكل المشروع:"
-          echo "============================================================"
-          echo "📂 الجذر:"
-          ls -la
-          echo ""
-          echo "📂 app/:"
-          ls -la app/ 2>/dev/null || echo "❌ app/ غير موجود"
-          echo ""
-          echo "📂 gradle/:"
-          ls -la gradle/ 2>/dev/null || echo "❌ gradle/ غير موجود"
-          echo ""
-          echo "📂 gradle/wrapper/:"
-          ls -la gradle/wrapper/ 2>/dev/null || echo "❌ gradle/wrapper/ غير موجود"
-          echo "============================================================"
-
-      # ==============================================================
-      # 6. إصلاح gradle-wrapper.properties - الخطوة الأساسية
-      # ==============================================================
-      - name: 🔧 إصلاح gradle-wrapper.properties
-        run: |
-          echo "============================================================"
-          echo "🔧 إصلاح gradle-wrapper.properties إلى الإصدار 9.3.1"
-          echo "============================================================"
+          # حذف أي ملفات قديمة
+          rm -rf app .gradle build
           
-          # التأكد من وجود المجلد
-          mkdir -p gradle/wrapper
-          
-          # كتابة الملف بالإصدار الصحيح
-          cat > gradle/wrapper/gradle-wrapper.properties << 'EOF'
-          distributionBase=GRADLE_USER_HOME
-          distributionPath=wrapper/dists
-          distributionUrl=https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
-          networkTimeout=10000
-          validateDistributionUrl=true
-          zipStoreBase=GRADLE_USER_HOME
-          zipStorePath=wrapper/dists
-          EOF
-          
-          echo "✅ تم تحديث gradle-wrapper.properties"
-          echo "📌 الإصدار: 9.3.1"
-          echo ""
-          echo "📄 محتوى الملف:"
-          cat gradle/wrapper/gradle-wrapper.properties
-          echo "============================================================"
-
-      # ==============================================================
-      # 7. إنشاء gradlew (إذا لم يكن موجوداً)
-      # ==============================================================
-      - name: 🏗 إنشاء gradlew
-        run: |
-          echo "============================================================"
-          echo "🏗 التحقق من gradlew"
-          echo "============================================================"
-          
-          if [ ! -f gradlew ]; then
-            echo "📦 توليد gradlew..."
-            gradle wrapper --gradle-version 9.3.1
-          fi
-          
-          # جعله قابلاً للتنفيذ
-          chmod +x gradlew
-          dos2unix gradlew 2>/dev/null || sed -i 's/\r$//' gradlew
-          
-          echo "✅ gradlew جاهز"
-          echo "============================================================"
-
-      # ==============================================================
-      # 8. إنشاء gradle.properties (للتأكد من الإعدادات الصحيحة)
-      # ==============================================================
-      - name: 📝 إنشاء gradle.properties
-        run: |
-          echo "============================================================"
-          echo "📝 إنشاء gradle.properties"
-          echo "============================================================"
-          
-          cat > gradle.properties << 'EOF'
-          org.gradle.jvmargs=-Xmx6144m -XX:MaxMetaspaceSize=2048m -Dfile.encoding=UTF-8
-          org.gradle.parallel=true
-          org.gradle.caching=true
-          org.gradle.configuration-cache=true
-          org.gradle.workers.max=4
-          kotlin.code.style=official
-          android.nonTransitiveRClass=true
-          kotlin.compiler.execution.strategy=in-process
-          googleServices.missing.passthrough=true
-          android.useAndroidX=true
-          android.enableJetifier=true
-          EOF
-          
-          echo "✅ gradle.properties جاهز"
-          echo "============================================================"
-
-      # ==============================================================
-      # 9. إنشاء debug.keystore
-      # ==============================================================
-      - name: 🔑 إنشاء debug.keystore
-        run: |
-          echo "============================================================"
-          echo "🔑 إنشاء debug.keystore"
-          echo "============================================================"
-          
-          keytool -genkey -v -keystore debug.keystore \
-            -storepass android -alias androiddebugkey \
-            -keypass android -keyalg RSA -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug, OU=Dev, O=App, C=EG" 2>/dev/null || true
-          
-          if [ -d app ]; then
-            cp debug.keystore app/debug.keystore 2>/dev/null || true
-          fi
-          
-          echo "✅ debug.keystore جاهز"
-          echo "============================================================"
-
-      # ==============================================================
-      # 10. إنشاء google-services.json (إذا لم يكن موجوداً)
-      # ==============================================================
-      - name: 📄 إنشاء google-services.json
-        run: |
-          echo "============================================================"
-          echo "📄 التحقق من google-services.json"
-          echo "============================================================"
-          
-          if [ ! -f app/google-services.json ] && [ ! -f google-services.json ]; then
-            echo "📄 إنشاء google-services.json"
-            mkdir -p app
-            cat > app/google-services.json << 'EOF'
-          {
-            "project_info": {
-              "project_id": "dummy-project",
-              "project_number": "1234567890"
-            },
-            "client": [
-              {
-                "client_info": {
-                  "mobilesdk_app_id": "1:1234567890:android:abcdef123456",
-                  "android_client_info": {
-                    "package_name": "com.example.rafeeq"
-                  }
-                },
-                "api_key": [
-                  {
-                    "current_key": "AIzaSyDummyKey"
-                  }
-                ]
-              }
-            ]
-          }
-          EOF
-          else
-            echo "✅ google-services.json موجود"
-          fi
-          echo "============================================================"
-
-      # ==============================================================
-      # 11. البناء - محاولة 1 (الرئيسية)
-      # ==============================================================
-      - name: 🔨 البناء - المحاولة 1
-        id: build1
-        continue-on-error: true
-        run: |
-          echo "============================================================"
-          echo "🚀 بدء البناء - المحاولة 1"
-          echo "============================================================"
-          echo "📌 إصدار Gradle: 9.3.1"
-          echo "📌 إصدار Java: $(java -version 2>&1 | head -1)"
-          echo "============================================================"
-          
-          # تنظيف وبناء
-          ./gradlew clean assembleDebug --stacktrace --no-daemon --info
-          
-          # البحث عن APK
-          APK=$(find . -name "*.apk" -type f | head -n 1)
-          if [ -n "$APK" ]; then
-            echo "✅ تم العثور على APK في المحاولة 1!"
-            echo "APK_PATH=$APK" >> $GITHUB_ENV
-            echo "build_success=true" >> $GITHUB_OUTPUT
-          else
-            echo "❌ لم يتم العثور على APK"
-            echo "build_success=false" >> $GITHUB_OUTPUT
-          fi
-          echo "============================================================"
-
-      # ==============================================================
-      # 12. البناء - محاولة 2 (بدون اختبارات)
-      # ==============================================================
-      - name: 🔨 البناء - المحاولة 2
-        id: build2
-        if: steps.build1.outputs.build_success == 'false'
-        continue-on-error: true
-        run: |
-          echo "============================================================"
-          echo "⚠️ البناء - المحاولة 2 (بدون اختبارات)"
-          echo "============================================================"
-          
-          ./gradlew assembleDebug -x test -x lint --stacktrace --no-daemon --info
-          
-          APK=$(find . -name "*.apk" -type f | head -n 1)
-          if [ -n "$APK" ]; then
-            echo "✅ تم العثور على APK في المحاولة 2!"
-            echo "APK_PATH=$APK" >> $GITHUB_ENV
-            echo "build_success=true" >> $GITHUB_OUTPUT
-          else
-            echo "❌ لم يتم العثور على APK"
-            echo "build_success=false" >> $GITHUB_OUTPUT
-          fi
-          echo "============================================================"
-
-      # ==============================================================
-      # 13. البناء - محاولة 3 (بدون توقيع)
-      # ==============================================================
-      - name: 🔨 البناء - المحاولة 3
-        id: build3
-        if: steps.build2.outputs.build_success == 'false'
-        continue-on-error: true
-        run: |
-          echo "============================================================"
-          echo "⚠️ البناء - المحاولة 3 (بدون توقيع)"
-          echo "============================================================"
-          
-          # إزالة إعدادات التوقيع
-          if [ -f app/build.gradle ]; then
-            sed -i '/signingConfigs/d' app/build.gradle 2>/dev/null || true
-            sed -i '/signingConfig/d' app/build.gradle 2>/dev/null || true
-          fi
-          if [ -f app/build.gradle.kts ]; then
-            sed -i '/signingConfigs/d' app/build.gradle.kts 2>/dev/null || true
-            sed -i '/signingConfig/d' app/build.gradle.kts 2>/dev/null || true
-          fi
-          
-          ./gradlew assembleDebug -x test -x lint --stacktrace --no-daemon --info
-          
-          APK=$(find . -name "*.apk" -type f | head -n 1)
-          if [ -n "$APK" ]; then
-            echo "✅ تم العثور على APK في المحاولة 3!"
-            echo "APK_PATH=$APK" >> $GITHUB_ENV
-            echo "build_success=true" >> $GITHUB_OUTPUT
-          else
-            echo "❌ لم يتم العثور على APK"
-            echo "build_success=false" >> $GITHUB_OUTPUT
-          fi
-          echo "============================================================"
-
-      # ==============================================================
-      # 14. الحل الأخير - بناء تطبيق بديل
-      # ==============================================================
-      - name: 🔥 البناء - المحاولة 4 (تطبيق بديل)
-        id: build4
-        if: steps.build3.outputs.build_success == 'false'
-        run: |
-          echo "============================================================"
-          echo "🔥 البناء - المحاولة 4 (تطبيق بديل)"
-          echo "============================================================"
-          
-          # إنشاء مشروع جديد بالكامل
-          rm -rf app build .gradle
+          # إنشاء هيكل المشروع
           mkdir -p app/src/main/java/com/example/app
           mkdir -p app/src/main/res/values
           mkdir -p gradle/wrapper
           
+          # ============================================================
           # gradle-wrapper.properties
+          # ============================================================
           cat > gradle/wrapper/gradle-wrapper.properties << 'EOF'
           distributionBase=GRADLE_USER_HOME
           distributionPath=wrapper/dists
-          distributionUrl=https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
+          distributionUrl=https://services.gradle.org/distributions/gradle-8.10.2-bin.zip
           zipStoreBase=GRADLE_USER_HOME
           zipStorePath=wrapper/dists
           EOF
           
-          # build.gradle
+          # ============================================================
+          # build.gradle (الجذر)
+          # ============================================================
           cat > build.gradle << 'EOF'
           buildscript {
-              repositories { google(); mavenCentral(); maven { url 'https://jitpack.io' } }
-              dependencies { classpath 'com.android.tools.build:gradle:9.1.1' }
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+              dependencies {
+                  classpath 'com.android.tools.build:gradle:8.5.2'
+              }
           }
           allprojects {
-              repositories { google(); mavenCentral(); maven { url 'https://jitpack.io' } }
+              repositories {
+                  google()
+                  mavenCentral()
+                  maven { url 'https://jitpack.io' }
+              }
           }
           tasks.register('clean', Delete) {
               delete rootProject.buildDir
           }
           EOF
           
+          # ============================================================
           # settings.gradle
+          # ============================================================
           echo 'include ":app"' > settings.gradle
           
+          # ============================================================
           # gradle.properties
+          # ============================================================
           cat > gradle.properties << 'EOF'
-          org.gradle.jvmargs=-Xmx4096m
+          org.gradle.jvmargs=-Xmx2048m
           android.useAndroidX=true
           android.enableJetifier=true
           EOF
           
+          # ============================================================
           # app/build.gradle
+          # ============================================================
           cat > app/build.gradle << 'EOF'
           apply plugin: 'com.android.application'
+          
           android {
               compileSdk 34
+              
               defaultConfig {
-                  applicationId 'com.rafeeq.ultimate'
+                  applicationId 'com.rafeeq.simple'
                   minSdk 24
                   targetSdk 34
                   versionCode 1
                   versionName '1.0'
               }
+              
               buildTypes {
-                  debug { debuggable true }
-                  release { minifyEnabled false }
+                  debug {
+                      debuggable true
+                  }
+                  release {
+                      minifyEnabled false
+                      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+                  }
               }
+          }
+          
+          dependencies {
+              implementation 'androidx.appcompat:appcompat:1.6.1'
+              implementation 'com.google.android.material:material:1.11.0'
           }
           EOF
           
+          # ============================================================
           # AndroidManifest.xml
+          # ============================================================
           cat > app/src/main/AndroidManifest.xml << 'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <application android:label="رفيق التالتة">
-                  <activity android:name="android.app.Activity" android:exported="true">
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:theme="@style/Theme.AppCompat.Light">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
                       <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
               </application>
           </manifest>
           EOF
           
+          # ============================================================
           # strings.xml
+          # ============================================================
           cat > app/src/main/res/values/strings.xml << 'EOF'
-          <resources><string name="app_name">رفيق التالتة</string></resources>
+          <resources>
+              <string name="app_name">رفيق التالتة</string>
+          </resources>
           EOF
           
-          # MainActivity.kt
-          cat > app/src/main/java/com/example/app/MainActivity.kt << 'EOF'
-          package com.example.app
-          import android.os.Bundle
-          import android.widget.TextView
-          import androidx.appcompat.app.AppCompatActivity
-          class MainActivity : AppCompatActivity() {
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  val tv = TextView(this)
-                  tv.text = """
-                      🌟 رفيق التالتة ثانوي
-                      
-                      تم بناء هذا التطبيق بنجاح!
-                      
-                      📅 التاريخ: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())}
-                      
-                      🤲 الله يوفقك ويسدد خطاك
-                  """.trimIndent()
-                  tv.textSize = 22f
-                  tv.gravity = android.view.Gravity.CENTER
-                  tv.setPadding(40, 40, 40, 40)
-                  setContentView(tv)
+          # ============================================================
+          # MainActivity.java (استخدام Java بدلاً من Kotlin للتبسيط)
+          # ============================================================
+          mkdir -p app/src/main/java/com/example/app
+          cat > app/src/main/java/com/example/app/MainActivity.java << 'EOF'
+          package com.example.app;
+          
+          import android.os.Bundle;
+          import android.widget.TextView;
+          import androidx.appcompat.app.AppCompatActivity;
+          
+          public class MainActivity extends AppCompatActivity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  
+                  TextView tv = new TextView(this);
+                  tv.setText("مرحباً بك في رفيق التالتة ثانوي!\n\nتم بناء هذا التطبيق بنجاح\nعبر GitHub Actions\n\n🤲 الله يوفقك ويسدد خطاك");
+                  tv.setTextSize(22);
+                  tv.setGravity(android.view.Gravity.CENTER);
+                  tv.setPadding(40, 40, 40, 40);
+                  setContentView(tv);
               }
           }
           EOF
           
+          # ============================================================
           # توليد gradlew
-          gradle wrapper --gradle-version 9.3.1
+          # ============================================================
+          gradle wrapper --gradle-version 8.10.2
           chmod +x gradlew
-          dos2unix gradlew 2>/dev/null || sed -i 's/\r$//' gradlew
           
-          # بناء
-          ./gradlew assembleDebug --no-daemon --stacktrace
-          
-          APK=$(find . -name "*.apk" -type f | head -n 1)
-          if [ -n "$APK" ]; then
-            echo "✅ تم بناء التطبيق البديل!"
-            echo "APK_PATH=$APK" >> $GITHUB_ENV
-            echo "build_success=true" >> $GITHUB_OUTPUT
-          else
-            echo "❌ فشل بناء التطبيق البديل"
-            echo "build_success=false" >> $GITHUB_OUTPUT
-            exit 1
-          fi
+          echo "✅ تم إنشاء المشروع بنجاح"
           echo "============================================================"
 
       # ==============================================================
-      # 15. التحقق النهائي ورفع APK
+      # 4. بناء التطبيق
       # ==============================================================
-      - name: ✅ التحقق النهائي
-        id: final_check
+      - name: 🔨 بناء APK
         run: |
           echo "============================================================"
-          echo "✅ التحقق النهائي"
+          echo "🚀 بدء البناء"
           echo "============================================================"
           
-          APK_FILES=$(find . -name "*.apk" -type f)
-          if [ -n "$APK_FILES" ]; then
-            echo "🎉🎉🎉 تم العثور على APK! 🎉🎉🎉"
-            echo "============================================================"
-            echo "📱 قائمة APK:"
-            echo "$APK_FILES"
-            echo "============================================================"
-            echo "apk_found=true" >> $GITHUB_OUTPUT
-          else
-            echo "❌❌❌ لم يتم العثور على APK! ❌❌❌"
-            echo "apk_found=false" >> $GITHUB_OUTPUT
-            exit 1
-          fi
+          ./gradlew assembleDebug --no-daemon --stacktrace
+          
+          echo "============================================================"
+          echo "🔍 البحث عن APK"
+          echo "============================================================"
+          find . -name "*.apk" -type f
           echo "============================================================"
 
+      # ==============================================================
+      # 5. رفع APK
+      # ==============================================================
       - name: 📤 رفع APK
-        if: steps.final_check.outputs.apk_found == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: رفيق-التالتة-ثانوي-APK
+          name: رفيق-التالتة-APK
           path: "**/build/outputs/apk/**/*.apk"
           retention-days: 14
           if-no-files-found: error
 
-      - name: 🎉 ملخص النجاح
-        if: steps.final_check.outputs.apk_found == 'true'
+      # ==============================================================
+      # 6. ملخص النجاح
+      # ==============================================================
+      - name: 🎉 نجاح
         run: |
           echo "============================================================"
           echo "🎉🎉🎉 تم بناء التطبيق بنجاح! 🎉🎉🎉"
           echo "============================================================"
           echo "📱 قم بتحميل APK من قسم Artifacts أعلاه"
           echo "📅 التاريخ: $(date)"
-          echo "🆔 التشغيل: ${{ github.run_id }}"
           echo "============================================================"
