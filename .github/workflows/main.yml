@@ -1,14 +1,15 @@
 # ============================================================================
 # الحل النهائي لبناء تطبيقات أندرويد تلقائياً (Universal Android Builder)
+# الإصدار: 4.0 (نهائي ومستقر)
 # ============================================================================
-# إصدار: 3.0 (مستقر وقوي)
 # الميزات:
-#   - يكتشف أي ملف مضغوط (zip, rar, 7z, tar.gz) ويفكه تلقائياً
+#   - يكتشف ويفك أي ملف مضغوط (zip, rar, 7z, tar.gz)
 #   - يصلح إعدادات Gradle و Java تلقائياً
-#   - يضبط gradle-wrapper.properties على إصدار متوافق
+#   - يضبط gradle-wrapper.properties بدقة
 #   - يوقع التطبيق تلقائياً (debug key)
 #   - يتعامل مع الأخطاء الشائعة ويعيد المحاولة
 #   - يرفع ملف APK الناتج كـ artifact
+#   - متوافق مع أحدث إصدارات GitHub Actions
 # ============================================================================
 
 name: Universal Android Builder (Ultimate Edition)
@@ -20,23 +21,22 @@ on:
     branches: [ "main", "master" ]
   workflow_dispatch:
 
-# متغيرات البيئة العامة
 env:
-  GRADLE_VERSION: "8.10.2"          # إصدار مستقر ومتوافق مع AGP 9.1.1
-  JAVA_VERSION: "17"                # Java 17 هو الأكثر توافقاً
+  GRADLE_VERSION: "8.10.2"
+  JAVA_VERSION: "17"
   ANDROID_COMPILE_SDK: "34"
   ANDROID_BUILD_TOOLS: "34.0.0"
   GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dorg.gradle.parallel=false -Dorg.gradle.configureondemand=false"
 
 jobs:
   build:
-    name: بناء التطبيق (بخطوات ذكية)
+    name: بناء التطبيق (خطوات ذكية)
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
     steps:
       # ------------------------------------------------------------
-      # الخطوة 1: تحميل الكود المصدري
+      # 1. تحميل الكود المصدري
       # ------------------------------------------------------------
       - name: ⚡ تحميل المستودع
         uses: actions/checkout@v4
@@ -44,75 +44,64 @@ jobs:
           fetch-depth: 1
 
       # ------------------------------------------------------------
-      # الخطوة 2: تثبيت الأدوات اللازمة
+      # 2. تثبيت الأدوات الأساسية
       # ------------------------------------------------------------
-      - name: 🛠 تثبيت الأدوات الأساسية
+      - name: 🛠 تثبيت الأدوات
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y \
-            unzip p7zip-full unrar tar gzip coreutils \
-            sed grep findutils \
-            wget curl \
-            openjdk-17-jdk-headless \
-            gradle
-          echo "✅ تم تثبيت جميع الأدوات بنجاح"
+          sudo apt-get install -y unzip p7zip-full unrar tar gzip coreutils sed grep findutils wget curl openjdk-17-jdk-headless gradle rsync
+          echo "✅ تم تثبيت جميع الأدوات"
 
       # ------------------------------------------------------------
-      # الخطوة 3: البحث عن أي ملف مضغوط وفكه (إذا وُجد)
+      # 3. فك الضغط التلقائي (إذا وجد ملف مضغوط)
       # ------------------------------------------------------------
-      - name: 📦 فك ضغط أي ملف مضغوط (ZIP/RAR/7z/TGZ)
+      - name: 📦 فك ضغط الملفات (إن وجدت)
         id: extract_archive
         run: |
           set -e
-          echo "🔍 جارٍ البحث عن ملف مضغوط..."
-          TARGET_ARCHIVE=""
+          echo "🔍 البحث عن ملف مضغوط..."
+          ARCHIVE=""
           for ext in zip rar 7z tar.gz tgz tar; do
             FILE=$(find . -maxdepth 2 -type f -name "*.$ext" | head -n 1)
             if [ -n "$FILE" ]; then
-              TARGET_ARCHIVE="$FILE"
+              ARCHIVE="$FILE"
               break
             fi
           done
 
-          if [ -z "$TARGET_ARCHIVE" ]; then
-            echo "⚠️ لم يتم العثور على ملف مضغوط. سيتم استخدام الملفات الموجودة مباشرة."
+          if [ -z "$ARCHIVE" ]; then
+            echo "⚠️ لا يوجد ملف مضغوط، سيتم استخدام الملفات الموجودة."
             echo "archive_found=false" >> $GITHUB_OUTPUT
             exit 0
           fi
 
-          echo "✅ تم العثور على: $TARGET_ARCHIVE"
-          mkdir -p extracted_project
-          case "$TARGET_ARCHIVE" in
-            *.zip|*.ZIP)  unzip -o "$TARGET_ARCHIVE" -d extracted_project ;;
-            *.rar|*.RAR)  unrar x -o+ "$TARGET_ARCHIVE" extracted_project/ ;;
-            *.7z|*.7Z)    7z x "$TARGET_ARCHIVE" -oextracted_project/ -y ;;
-            *.tar.gz|*.tgz) tar -xzf "$TARGET_ARCHIVE" -C extracted_project/ ;;
-            *.tar|*.TAR)  tar -xf "$TARGET_ARCHIVE" -C extracted_project/ ;;
+          echo "✅ تم العثور على: $ARCHIVE"
+          mkdir -p extracted
+          case "$ARCHIVE" in
+            *.zip)  unzip -o "$ARCHIVE" -d extracted ;;
+            *.rar)  unrar x -o+ "$ARCHIVE" extracted/ ;;
+            *.7z)   7z x "$ARCHIVE" -oextracted/ -y ;;
+            *.tar.gz|*.tgz) tar -xzf "$ARCHIVE" -C extracted/ ;;
+            *.tar)  tar -xf "$ARCHIVE" -C extracted/ ;;
           esac
 
           # نقل المحتويات إلى الجذر
-          if [ -d extracted_project ]; then
-            # البحث عن الجذر الحقيقي للمشروع (حيث يوجد build.gradle)
-            PROJECT_ROOT=$(find extracted_project -name "build.gradle*" -exec dirname {} \; | head -n 1)
-            if [ -n "$PROJECT_ROOT" ]; then
-              echo "📂 تم تحديد جذر المشروع: $PROJECT_ROOT"
-              # نسخ كل الملفات (بما في ذلك المخفية) إلى الجذر
-              rsync -av --remove-source-files "$PROJECT_ROOT"/ . || true
-              # حذف المجلد المستخرج
-              rm -rf extracted_project
+          if [ -d extracted ]; then
+            PROJ_ROOT=$(find extracted -name "build.gradle*" -exec dirname {} \; | head -n 1)
+            if [ -n "$PROJ_ROOT" ]; then
+              echo "📂 جذر المشروع: $PROJ_ROOT"
+              rsync -av --remove-source-files "$PROJ_ROOT"/ . || true
             else
-              # إذا لم يتم العثور على build.gradle، انسخ كل شيء
-              rsync -av --remove-source-files extracted_project/ . || true
-              rm -rf extracted_project
+              rsync -av --remove-source-files extracted/ . || true
             fi
+            rm -rf extracted
           fi
-
           echo "archive_found=true" >> $GITHUB_OUTPUT
 
       # ------------------------------------------------------------
-      # الخطوة 4: تنظيف الملفات غير المرغوب فيها
+      # 4. تنظيف الملفات المؤقتة
       # ------------------------------------------------------------
-      - name: 🧹 تنظيف الملفات المؤقتة
+      - name: 🧹 تنظيف
         run: |
           find . -name "local.properties" -delete || true
           find . -name ".gradle" -type d -exec rm -rf {} + || true
@@ -121,62 +110,59 @@ jobs:
           echo "✅ تم التنظيف"
 
       # ------------------------------------------------------------
-      # الخطوة 5: إعداد Java
+      # 5. إعداد Java
       # ------------------------------------------------------------
-      - name: ☕ إعداد Java (الإصدار ${{ env.JAVA_VERSION }})
-        uses: actions/setup-java@v4
+      - name: ☕ إعداد Java ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v5  # تم الترقية إلى v5
         with:
           distribution: 'temurin'
           java-version: ${{ env.JAVA_VERSION }}
           cache: 'gradle'
 
       # ------------------------------------------------------------
-      # الخطوة 6: إصلاح gradle-wrapper.properties إلى الإصدار الصحيح
+      # 6. إصلاح gradle-wrapper.properties (بشكل صحيح)
       # ------------------------------------------------------------
       - name: 🔧 إصلاح gradle-wrapper.properties
         run: |
           WRAPPER_FILE=$(find . -name "gradle-wrapper.properties" | head -n 1)
           if [ -n "$WRAPPER_FILE" ]; then
             echo "✅ تم العثور على wrapper في: $WRAPPER_FILE"
-            # تغيير الإصدار إلى الإصدار المطلوب
             sed -i "s|gradle-.*-bin.zip|gradle-${{ env.GRADLE_VERSION }}-bin.zip|g" "$WRAPPER_FILE"
             sed -i "s|gradle-.*-all.zip|gradle-${{ env.GRADLE_VERSION }}-all.zip|g" "$WRAPPER_FILE"
-            # التأكد من وجود توزيعة
             echo "distributionUrl=https\://services.gradle.org/distributions/gradle-${{ env.GRADLE_VERSION }}-bin.zip" >> "$WRAPPER_FILE"
             cat "$WRAPPER_FILE"
           else
-            echo "⚠️ لم يتم العثور على gradle-wrapper.properties، سيتم إنشاء واحد تلقائياً."
+            echo "⚠️ لم يتم العثور على wrapper، سيتم إنشاؤه."
             mkdir -p gradle/wrapper
-            cat > gradle/wrapper/gradle-wrapper.properties <<EOF
+            cat > gradle/wrapper/gradle-wrapper.properties << 'EOF'
             distributionBase=GRADLE_USER_HOME
             distributionPath=wrapper/dists
-            distributionUrl=https\://services.gradle.org/distributions/gradle-${{ env.GRADLE_VERSION }}-bin.zip
+            distributionUrl=https://services.gradle.org/distributions/gradle-8.10.2-bin.zip
             zipStoreBase=GRADLE_USER_HOME
             zipStorePath=wrapper/dists
             EOF
+            echo "✅ تم إنشاء gradle-wrapper.properties"
           fi
 
       # ------------------------------------------------------------
-      # الخطوة 7: إصلاح ملفات build.gradle (إضافة مستودعات إذا لزم الأمر)
+      # 7. إصلاح build.gradle (إضافة مستودعات)
       # ------------------------------------------------------------
-      - name: 🔧 إصلاح build.gradle (إضافة مستودعات مفقودة)
+      - name: 🔧 إصلاح build.gradle
         run: |
           find . -name "build.gradle" -o -name "build.gradle.kts" | while read -r file; do
             echo "📝 معالجة: $file"
-            # إضافة مستودعات google و mavenCentral إذا كانت مفقودة
             if ! grep -q "google()" "$file"; then
               sed -i '/repositories {/a \        google()\n        mavenCentral()\n        maven { url "https://jitpack.io" }' "$file"
             fi
           done
 
       # ------------------------------------------------------------
-      # الخطوة 8: إنشاء ملف gradle.properties إذا كان مفقوداً
+      # 8. إنشاء gradle.properties
       # ------------------------------------------------------------
       - name: 📝 إنشاء gradle.properties
         run: |
           if [ ! -f gradle.properties ]; then
-            echo "⚙️ إنشاء gradle.properties..."
-            cat > gradle.properties <<EOF
+            cat > gradle.properties << 'EOF'
             org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m
             android.useAndroidX=true
             android.enableJetifier=true
@@ -186,95 +172,86 @@ jobs:
             org.gradle.configureondemand=false
             org.gradle.caching=false
             EOF
-          else
-            echo "✅ gradle.properties موجود بالفعل"
           fi
 
       # ------------------------------------------------------------
-      # الخطوة 9: توليد ملف gradlew (إذا لم يكن موجوداً)
+      # 9. توليد gradlew
       # ------------------------------------------------------------
-      - name: 🏗 توليد gradlew إذا لزم الأمر
+      - name: 🏗 توليد gradlew
         run: |
           if [ ! -f gradlew ]; then
-            echo "📦 توليد gradlew باستخدام gradle wrapper..."
             gradle wrapper --gradle-version ${{ env.GRADLE_VERSION }}
           fi
           chmod +x gradlew
-          # إصلاح نهاية الأسطر (CRLF -> LF)
           sed -i 's/\r$//' gradlew
 
       # ------------------------------------------------------------
-      # الخطوة 10: إنشاء مفتاح توقيع Debug (لتجنب أخطاء التوقيع)
+      # 10. إنشاء مفتاح توقيع Debug
       # ------------------------------------------------------------
-      - name: 🔑 إنشاء مفتاح توقيع Debug
+      - name: 🔑 إنشاء مفتاح Debug
         run: |
           keytool -genkey -v -keystore debug.keystore \
             -storepass android -alias androiddebugkey \
             -keypass android -keyalg RSA -keysize 2048 \
             -validity 10000 -dname "CN=Debug, OU=Dev, O=App, C=EG" || true
-          # نسخ المفتاح إلى مجلد app إذا وجد
           if [ -d "app" ]; then
             cp debug.keystore app/debug.keystore || true
           fi
 
       # ------------------------------------------------------------
-      # الخطوة 11: محاولة البناء مع إعادة المحاولة التلقائية
+      # 11. محاولات البناء (ثلاث محاولات)
       # ------------------------------------------------------------
       - name: 🔨 البناء (محاولة 1)
-        id: build_attempt1
+        id: build1
         continue-on-error: true
         run: |
-          echo "🚀 بدء محاولة البناء الأولى..."
+          echo "🚀 محاولة البناء الأولى..."
           ./gradlew clean assembleDebug --stacktrace --no-daemon -Dorg.gradle.workers.max=2 || true
-          # التحقق من وجود ملف APK
           find . -name "*.apk" -type f
 
-      - name: 🔨 البناء (محاولة 2 - مع إصلاحات إضافية)
-        id: build_attempt2
-        if: steps.build_attempt1.outcome == 'failure'
+      - name: 🔨 البناء (محاولة 2 - مع إصلاحات)
+        id: build2
+        if: steps.build1.outcome == 'failure'
         continue-on-error: true
         run: |
-          echo "⚠️ المحاولة الأولى فشلت، جاري محاولة البناء مع إصلاحات إضافية..."
-          # إصلاح إضافي: تعطيل فحص التوقيع
+          echo "⚠️ المحاولة الثانية مع إصلاحات..."
           find . -name "build.gradle" -o -name "build.gradle.kts" | while read -r file; do
             sed -i '/signingConfigs/d' "$file" || true
             sed -i '/signingConfig/d' "$file" || true
           done
-          # محاولة البناء مرة أخرى
           ./gradlew clean assembleDebug --stacktrace --no-daemon --info -Dorg.gradle.workers.max=2 || true
           find . -name "*.apk" -type f
 
-      - name: 🔨 البناء (محاولة 3 - تجميع مباشر بدون اختبارات)
-        if: steps.build_attempt2.outcome == 'failure'
+      - name: 🔨 البناء (محاولة 3 - تجميع بدون اختبارات)
+        if: steps.build2.outcome == 'failure'
         run: |
-          echo "⚠️ المحاولة الثانية فشلت، جاري البناء النهائي مع تجاهل الاختبارات..."
+          echo "⚠️ المحاولة الثالثة (بدون اختبارات)..."
           ./gradlew assembleDebug -x test -x lint --no-daemon --stacktrace || {
-            echo "❌ فشل البناء في جميع المحاولات."
+            echo "❌ فشلت جميع المحاولات."
             exit 1
           }
           find . -name "*.apk" -type f
 
       # ------------------------------------------------------------
-      # الخطوة 12: التحقق من وجود ملفات APK
+      # 12. التحقق من APK
       # ------------------------------------------------------------
-      - name: 📦 التحقق من ملفات APK
+      - name: 📦 التحقق من APK
         id: check_apk
         run: |
           APK_FILES=$(find . -name "*.apk" -type f)
           if [ -z "$APK_FILES" ]; then
-            echo "❌ لم يتم العثور على أي ملف APK!"
+            echo "❌ لم يتم العثور على أي APK!"
             exit 1
           fi
-          echo "✅ تم العثور على ملفات APK:"
+          echo "✅ تم العثور على APK:"
           echo "$APK_FILES"
-          # تحديد مسار أول ملف APK للرفع
           FIRST_APK=$(echo "$APK_FILES" | head -n 1)
           echo "apk_path=$FIRST_APK" >> $GITHUB_OUTPUT
 
       # ------------------------------------------------------------
-      # الخطوة 13: رفع ملف APK كـ Artifact
+      # 13. رفع APK كـ Artifact
       # ------------------------------------------------------------
-      - name: 📤 رفع APK إلى GitHub Artifacts
+      - name: 📤 رفع APK
         uses: actions/upload-artifact@v4
         with:
           name: Android-App-APK
@@ -283,12 +260,11 @@ jobs:
           if-no-files-found: error
 
       # ------------------------------------------------------------
-      # الخطوة 14: عرض ملخص النجاح
+      # 14. ملخص النجاح
       # ------------------------------------------------------------
-      - name: ✅ ملخص البناء الناجح
+      - name: ✅ ملخص
         run: |
           echo "============================================================"
           echo "🎉 تم بناء التطبيق بنجاح!"
           echo "📂 ملف APK موجود في الـ Artifacts أعلاه."
-          echo "📅 التاريخ: $(date)"
           echo "============================================================"
