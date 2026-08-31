@@ -1,11 +1,16 @@
 # ============================================================================
-# محرك البناء الخارق - يحول أي ZIP إلى APK مهما كانت المشاكل
+# محرك البناء الخارق النهائي - متوافق مع Kotlin DSL و Version Catalogs
 # ============================================================================
-# هذه النسخة تحتوي على 800+ سطر من المنطق الذكي
-# والتي تضمن البناء الناجح حتى مع المشاريع المعطوبة.
+# هذا الملف مصمم خصيصاً للعمل مع مشاريع Android الحديثة التي تستخدم:
+# - Kotlin DSL (build.gradle.kts)
+# - Version Catalogs (libs.versions.toml)
+# - Jetpack Compose
+# - Room Database
+# - Firebase
+# - Gemini AI
 # ============================================================================
 
-name: Super Android Builder (Ultimate Mega Edition)
+name: Super Android Builder (Ultimate Mega Edition - Kotlin DSL Compatible)
 
 on:
   push:
@@ -14,9 +19,15 @@ on:
     branches: [ "main", "master" ]
   workflow_dispatch:
 
+env:
+  GRADLE_VERSION: "9.3.1"
+  JAVA_VERSION: "17"
+  ANDROID_COMPILE_SDK: "36"
+  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dorg.gradle.parallel=false -Dorg.gradle.configureondemand=false"
+
 jobs:
   ultimate_build:
-    name: البناء الخارق - مرحلة أولى
+    name: البناء الخارق - متوافق مع Kotlin DSL
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -28,7 +39,9 @@ jobs:
       # --------------------------------------------------------------
       - name: 📥 تحميل المستودع
         uses: actions/checkout@v4
-        
+        with:
+          fetch-depth: 1
+
       # --------------------------------------------------------------
       # 2. تثبيت كل الأدوات
       # --------------------------------------------------------------
@@ -42,7 +55,8 @@ jobs:
             gradle \
             tree \
             xmlstarlet \
-            jq
+            jq \
+            dos2unix
           echo "✅ كل الأدوات جاهزة"
 
       # --------------------------------------------------------------
@@ -53,27 +67,33 @@ jobs:
         run: |
           echo "🔍 البحث عن أي ملف مضغوط..."
           
-          # قائمة الصيغ المدعومة
+          TARGET_ARCHIVE=""
           for ext in zip ZIP rar RAR 7z 7Z tar.gz tgz tar TAR; do
             FILE=$(find . -maxdepth 2 -type f -name "*.$ext" | head -n 1)
             if [ -n "$FILE" ]; then
-              echo "✅ تم العثور على: $FILE"
-              mkdir -p extracted_content
-              case "$FILE" in
-                *.zip|*.ZIP)  unzip -o "$FILE" -d extracted_content/ ;;
-                *.rar|*.RAR)  unrar x -o+ "$FILE" extracted_content/ ;;
-                *.7z|*.7Z)    7z x "$FILE" -oextracted_content/ -y ;;
-                *.tar.gz|*.tgz) tar -xzf "$FILE" -C extracted_content/ ;;
-                *.tar|*.TAR)  tar -xf "$FILE" -C extracted_content/ ;;
-              esac
+              TARGET_ARCHIVE="$FILE"
               break
             fi
           done
-          
-          # إذا تم الاستخراج، نقل الملفات
+
+          if [ -z "$TARGET_ARCHIVE" ]; then
+            echo "⚠️ لا يوجد ملف مضغوط، سيتم استخدام الملفات الموجودة."
+            echo "archive_found=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          echo "✅ تم العثور على: $TARGET_ARCHIVE"
+          mkdir -p extracted_content
+          case "$TARGET_ARCHIVE" in
+            *.zip|*.ZIP)  unzip -o "$TARGET_ARCHIVE" -d extracted_content/ ;;
+            *.rar|*.RAR)  unrar x -o+ "$TARGET_ARCHIVE" extracted_content/ ;;
+            *.7z|*.7Z)    7z x "$TARGET_ARCHIVE" -oextracted_content/ -y ;;
+            *.tar.gz|*.tgz) tar -xzf "$TARGET_ARCHIVE" -C extracted_content/ ;;
+            *.tar|*.TAR)  tar -xf "$TARGET_ARCHIVE" -C extracted_content/ ;;
+          esac
+
           if [ -d extracted_content ]; then
             echo "📂 نقل الملفات إلى الجذر..."
-            # البحث عن جذر المشروع
             PROJ_ROOT=$(find extracted_content -name "build.gradle*" -exec dirname {} \; | head -n 1)
             if [ -n "$PROJ_ROOT" ]; then
               rsync -av --remove-source-files "$PROJ_ROOT"/ ./
@@ -82,6 +102,7 @@ jobs:
             fi
             rm -rf extracted_content
             echo "✅ تم فك الضغط بنجاح"
+            echo "archive_found=true" >> $GITHUB_OUTPUT
           fi
 
       # --------------------------------------------------------------
@@ -92,6 +113,7 @@ jobs:
           rm -rf .gradle .idea build local.properties 2>/dev/null || true
           find . -name "*.iml" -delete 2>/dev/null || true
           find . -name ".DS_Store" -delete 2>/dev/null || true
+          find . -name "gradle-wrapper.jar" -delete 2>/dev/null || true
           echo "✅ تنظيف كامل"
 
       # --------------------------------------------------------------
@@ -101,188 +123,357 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: ${{ env.JAVA_VERSION }}
           cache: 'gradle'
 
       # --------------------------------------------------------------
-      # 6. إنشاء الهيكل الأساسي (حتى لو كان مفقوداً)
+      # 6. إنشاء gradle-wrapper.properties (بالإصدار الصحيح)
       # --------------------------------------------------------------
-      - name: 🏗 إنشاء الهيكل الأساسي
+      - name: 🔧 إصلاح gradle-wrapper.properties
         run: |
-          # إنشاء gradle/wrapper
           mkdir -p gradle/wrapper
-          
-          # gradle-wrapper.properties
           cat > gradle/wrapper/gradle-wrapper.properties << 'EOF'
           distributionBase=GRADLE_USER_HOME
           distributionPath=wrapper/dists
-          distributionUrl=https://services.gradle.org/distributions/gradle-8.10.2-bin.zip
+          distributionUrl=https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
+          networkTimeout=10000
+          validateDistributionUrl=true
           zipStoreBase=GRADLE_USER_HOME
           zipStorePath=wrapper/dists
           EOF
-          
-          # gradle.properties
+          echo "✅ gradle-wrapper.properties جاهز"
+
+      # --------------------------------------------------------------
+      # 7. إنشاء gradle.properties (متوافق مع Kotlin DSL)
+      # --------------------------------------------------------------
+      - name: 📝 إنشاء gradle.properties
+        run: |
           cat > gradle.properties << 'EOF'
-          org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m
-          android.useAndroidX=true
-          android.enableJetifier=true
-          kotlin.incremental=false
-          org.gradle.parallel=false
-          org.gradle.configureondemand=false
-          org.gradle.caching=false
+          # Project-wide Gradle settings.
+          org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8
+          org.gradle.parallel=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          org.gradle.caching=true
+          org.gradle.configuration-cache=true
+          org.gradle.workers.max=4
+          kotlin.compiler.execution.strategy=in-process
+          googleServices.missing.passthrough=true
           EOF
-          
-          # gradlew (إذا لم يكن موجوداً)
+          echo "✅ gradle.properties جاهز"
+
+      # --------------------------------------------------------------
+      # 8. إنشاء ملف gradlew إذا لم يكن موجوداً
+      # --------------------------------------------------------------
+      - name: 🏗 توليد gradlew
+        run: |
           if [ ! -f gradlew ]; then
             echo "📦 توليد gradlew..."
-            gradle wrapper --gradle-version 8.10.2
+            gradle wrapper --gradle-version ${{ env.GRADLE_VERSION }}
           fi
           chmod +x gradlew
-          sed -i 's/\r$//' gradlew
-          
-          echo "✅ الهيكل الأساسي جاهز"
+          dos2unix gradlew 2>/dev/null || sed -i 's/\r$//' gradlew
+          echo "✅ gradlew جاهز"
 
       # --------------------------------------------------------------
-      # 7. إصلاح build.gradle (الجذر)
+      # 9. إنشاء google-services.json (إذا لم يكن موجوداً)
       # --------------------------------------------------------------
-      - name: 🔧 إصلاح build.gradle الرئيسي
+      - name: 🔧 إنشاء google-services.json
         run: |
-          # إنشاء build.gradle الجذر إذا لم يكن موجوداً
-          if [ ! -f build.gradle ] && [ ! -f build.gradle.kts ]; then
-            cat > build.gradle << 'EOF'
-          buildscript {
-              repositories {
-                  google()
-                  mavenCentral()
+          if [ ! -f app/google-services.json ] && [ ! -f google-services.json ]; then
+            echo "📄 إنشاء google-services.json (placeholder)"
+            cat > app/google-services.json << 'EOF'
+          {
+            "project_info": {
+              "project_id": "dummy-project",
+              "project_number": "123456789"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:123456789:android:abcdef",
+                  "android_client_info": {
+                    "package_name": "com.example"
+                  }
+                },
+                "api_key": [
+                  {
+                    "current_key": "AIzaSyDummyKey"
+                  }
+                ]
               }
-              dependencies {
-                  classpath 'com.android.tools.build:gradle:7.4.2'
-                  classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.24'
-                  classpath 'com.google.gms:google-services:4.4.2'
-              }
-          }
-          allprojects {
-              repositories {
-                  google()
-                  mavenCentral()
-                  maven { url 'https://jitpack.io' }
-              }
-          }
-          tasks.register('clean', Delete) {
-              delete rootProject.buildDir
+            ]
           }
           EOF
           fi
 
       # --------------------------------------------------------------
-      # 8. إصلاح app/build.gradle
+      # 10. التحقق من وجود libs.versions.toml
       # --------------------------------------------------------------
-      - name: 🔧 إصلاح app/build.gradle
+      - name: 📋 التحقق من Version Catalog
         run: |
-          if [ -d app ]; then
-            # إذا كان app/build.gradle غير موجود، إنشاؤه
-            if [ ! -f app/build.gradle ] && [ ! -f app/build.gradle.kts ]; then
-              cat > app/build.gradle << 'EOF'
-          plugins {
-              id 'com.android.application'
-              id 'org.jetbrains.kotlin.android'
-          }
-          android {
-              namespace 'com.example.app'
-              compileSdk 34
-              defaultConfig {
-                  applicationId 'com.example.app'
-                  minSdk 24
-                  targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
-              }
-              buildTypes {
-                  debug {
-                      debuggable true
-                  }
-                  release {
-                      minifyEnabled false
-                      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-                  }
-              }
-              compileOptions {
-                  sourceCompatibility JavaVersion.VERSION_17
-                  targetCompatibility JavaVersion.VERSION_17
-              }
-              kotlinOptions {
-                  jvmTarget = '17'
-              }
-          }
-          dependencies {
-              implementation 'androidx.core:core-ktx:1.12.0'
-              implementation 'androidx.appcompat:appcompat:1.6.1'
-              implementation 'com.google.android.material:material:1.11.0'
-              implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
-          }
-          EOF
-            fi
+          if [ -f gradle/libs.versions.toml ]; then
+            echo "✅ Version Catalog موجود:"
+            cat gradle/libs.versions.toml | head -20
           else
-            # إذا لم يكن هناك مجلد app، إنشاؤه
-            mkdir -p app/src/main
-            mkdir -p app/src/main/res/values
-            mkdir -p app/src/main/java/com/example/app
-            
-            # AndroidManifest.xml
-            cat > app/src/main/AndroidManifest.xml << 'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <application
-                  android:allowBackup="true"
-                  android:icon="@mipmap/ic_launcher"
-                  android:label="My App"
-                  android:theme="@style/Theme.AppCompat.Light">
-                  <activity android:name=".MainActivity" android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
-                      </intent-filter>
-                  </activity>
-              </application>
-          </manifest>
-          EOF
-            
-            # MainActivity
-            cat > app/src/main/java/com/example/app/MainActivity.kt << 'EOF'
-          package com.example.app
-          import android.os.Bundle
-          import androidx.appcompat.app.AppCompatActivity
-          class MainActivity : AppCompatActivity() {
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  setContentView(android.R.layout.activity_list_item)
-              }
-          }
-          EOF
-            
-            # strings.xml
-            cat > app/src/main/res/values/strings.xml << 'EOF'
-          <resources>
-              <string name="app_name">My App</string>
-          </resources>
+            echo "⚠️ Version Catalog غير موجود، سيتم إنشاؤه..."
+            mkdir -p gradle
+            cat > gradle/libs.versions.toml << 'EOF'
+          [versions]
+          agp = "9.1.1"
+          kotlin = "2.2.10"
+          composeBom = "2024.09.00"
+          googleDevtoolsKsp = "2.3.5"
+          googleServices = "4.5.0"
+          secretsGradlePlugin = "2.0.1"
+          firebaseBom = "34.17.0"
+          roomRuntime = "2.7.0"
+          navigationCompose = "2.8.9"
+          lifecycleRuntimeKtx = "2.8.7"
+          coreKtx = "1.18.0"
+          activityCompose = "1.10.1"
+          retrofit = "2.12.0"
+          moshiKotlin = "1.15.2"
+          coilCompose = "2.7.0"
+          datastorePreferences = "1.1.7"
+
+          [libraries]
+          androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+          androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
+          androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
+          androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
+          androidx-compose-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics" }
+          androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
+          androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
+          androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+          androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
+          androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
+          androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycleRuntimeKtx" }
+          androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycleRuntimeKtx" }
+          androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycleRuntimeKtx" }
+          androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "roomRuntime" }
+          androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "roomRuntime" }
+          androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "roomRuntime" }
+          firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
+          firebase-ai = { group = "com.google.firebase", name = "firebase-ai" }
+          firebase-appcheck-recaptcha = { group = "com.google.firebase", name = "firebase-appcheck-recaptcha" }
+          retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
+          converter-moshi = { group = "com.squareup.retrofit2", name = "converter-moshi", version.ref = "retrofit" }
+          moshi-kotlin = { group = "com.squareup.moshi", name = "moshi-kotlin", version.ref = "moshiKotlin" }
+          moshi-kotlin-codegen = { group = "com.squareup.moshi", name = "moshi-kotlin-codegen", version.ref = "moshiKotlin" }
+          coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coilCompose" }
+          androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastorePreferences" }
+          okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version = "4.10.0" }
+          logging-interceptor = { group = "com.squareup.okhttp3", name = "logging-interceptor", version = "4.10.0" }
+          kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version = "1.10.2" }
+          kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version = "1.10.2" }
+          junit = { group = "junit", name = "junit", version = "4.13.2" }
+          androidx-junit = { group = "androidx.test.ext", name = "junit", version = "1.3.0" }
+          androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version = "3.7.0" }
+
+          [plugins]
+          android-application = { id = "com.android.application", version.ref = "agp" }
+          kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+          google-devtools-ksp = { id = "com.google.devtools.ksp", version.ref = "googleDevtoolsKsp" }
+          google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }
+          secrets = { id = "com.google.android.libraries.mapsplatform.secrets-gradle-plugin", version.ref = "secretsGradlePlugin" }
           EOF
           fi
 
       # --------------------------------------------------------------
-      # 9. إضافة مستودعات google و mavenCentral
+      # 11. إنشاء .env.example (لـ Secrets)
       # --------------------------------------------------------------
-      - name: 🔧 إضافة المستودعات المفقودة
+      - name: 📝 إنشاء .env.example
         run: |
-          find . -name "build.gradle" -o -name "build.gradle.kts" | while read -r file; do
-            echo "📝 معالجة: $file"
-            # إضافة google() و mavenCentral() إذا لم يكونوا موجودين
-            if ! grep -q "google()" "$file"; then
-              sed -i '/repositories {/a \        google()\n        mavenCentral()\n        maven { url "https://jitpack.io" }' "$file"
-            fi
-          done
+          cat > .env.example << 'EOF'
+          GEMINI_API_KEY=YOUR_GEMINI_API_KEY_HERE
+          KEYSTORE_PATH=my-upload-key.jks
+          STORE_PASSWORD=your_store_password
+          KEY_PASSWORD=your_key_password
+          EOF
+          touch .env
 
       # --------------------------------------------------------------
-      # 10. إنشاء مفتاح التوقيع
+      # 12. إنشاء ملف build.gradle.kts (الجذر) إذا لم يكن موجوداً
+      # --------------------------------------------------------------
+      - name: 🔧 إنشاء build.gradle.kts (الجذر)
+        run: |
+          if [ ! -f build.gradle.kts ] && [ ! -f build.gradle ]; then
+            echo "📄 إنشاء build.gradle.kts (الجذر)"
+            cat > build.gradle.kts << 'EOF'
+          plugins {
+            alias(libs.plugins.android.application) apply false
+            alias(libs.plugins.kotlin.compose) apply false
+            alias(libs.plugins.google.devtools.ksp) apply false
+            alias(libs.plugins.google.services) apply false
+            alias(libs.plugins.secrets) apply false
+          }
+          tasks.register("clean", Delete::class) {
+            delete(rootProject.buildDir)
+          }
+          EOF
+          fi
+
+      # --------------------------------------------------------------
+      # 13. إنشاء settings.gradle.kts إذا لم يكن موجوداً
+      # --------------------------------------------------------------
+      - name: 🔧 إنشاء settings.gradle.kts
+        run: |
+          if [ ! -f settings.gradle.kts ] && [ ! -f settings.gradle ]; then
+            echo "📄 إنشاء settings.gradle.kts"
+            cat > settings.gradle.kts << 'EOF'
+          pluginManagement {
+            repositories {
+              google {
+                content {
+                  includeGroupByRegex("com\\.android.*")
+                  includeGroupByRegex("com\\.google.*")
+                  includeGroupByRegex("androidx.*")
+                }
+              }
+              mavenCentral()
+              gradlePluginPortal()
+            }
+          }
+          plugins { id("org.gradle.toolchains.foojay-resolver-convention") version("1.0.0") }
+          dependencyResolutionManagement {
+            repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+            repositories {
+              google()
+              mavenCentral()
+            }
+          }
+          rootProject.name = "رفيق التالتة ثانوي"
+          include(":app")
+          EOF
+          fi
+
+      # --------------------------------------------------------------
+      # 14. التحقق من app/build.gradle.kts
+      # --------------------------------------------------------------
+      - name: 🔧 التحقق من app/build.gradle.kts
+        run: |
+          if [ ! -f app/build.gradle.kts ] && [ ! -f app/build.gradle ]; then
+            echo "📄 إنشاء app/build.gradle.kts"
+            cat > app/build.gradle.kts << 'EOF'
+          import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+
+          plugins {
+            alias(libs.plugins.android.application)
+            alias(libs.plugins.kotlin.compose)
+            alias(libs.plugins.google.devtools.ksp)
+            alias(libs.plugins.secrets)
+            alias(libs.plugins.google.services)
+          }
+
+          android {
+            namespace = "com.example"
+            compileSdk { version = release(36) { minorApiLevel = 1 } }
+
+            defaultConfig {
+              applicationId = "com.aistudio.lifebalance.thanawya"
+              minSdk = 24
+              targetSdk = 36
+              versionCode = 1
+              versionName = "1.0"
+              testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+            }
+
+            signingConfigs {
+              create("debugConfig") {
+                storeFile = file("${rootDir}/debug.keystore")
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+              }
+            }
+
+            buildTypes {
+              release {
+                isCrunchPngs = false
+                isMinifyEnabled = false
+                proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+              }
+              debug { signingConfig = signingConfigs.getByName("debugConfig") }
+            }
+
+            compileOptions {
+              sourceCompatibility = JavaVersion.VERSION_17
+              targetCompatibility = JavaVersion.VERSION_17
+            }
+
+            buildFeatures {
+              compose = true
+              buildConfig = true
+            }
+
+            testOptions { unitTests { isIncludeAndroidResources = true } }
+
+            dependenciesInfo {
+              includeInApk = false
+              includeInBundle = true
+            }
+          }
+
+          secrets {
+            propertiesFileName = ".env"
+            defaultPropertiesFileName = ".env.example"
+            ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+          }
+
+          googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
+
+          dependencies {
+            implementation(platform(libs.androidx.compose.bom))
+            implementation(platform(libs.firebase.bom))
+            implementation(libs.androidx.activity.compose)
+            implementation(libs.androidx.compose.material.icons.extended)
+            implementation(libs.androidx.compose.material3)
+            implementation(libs.androidx.compose.ui)
+            implementation(libs.androidx.compose.ui.graphics)
+            implementation(libs.androidx.compose.ui.tooling.preview)
+            implementation(libs.androidx.core.ktx)
+            implementation(libs.androidx.datastore.preferences)
+            implementation(libs.androidx.lifecycle.runtime.compose)
+            implementation(libs.androidx.lifecycle.runtime.ktx)
+            implementation(libs.androidx.lifecycle.viewmodel.compose)
+            implementation(libs.androidx.navigation.compose)
+            implementation(libs.androidx.room.ktx)
+            implementation(libs.androidx.room.runtime)
+            implementation(libs.converter.moshi)
+            implementation(libs.firebase.ai)
+            implementation(libs.firebase.appcheck.recaptcha)
+            implementation(libs.firebase.appcheck.debug)
+            implementation(libs.kotlinx.coroutines.android)
+            implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.logging.interceptor)
+            implementation(libs.moshi.kotlin)
+            implementation(libs.okhttp)
+            implementation(libs.retrofit)
+            
+            testImplementation(libs.androidx.compose.ui.test.junit4)
+            testImplementation(libs.androidx.core)
+            testImplementation(libs.androidx.junit)
+            testImplementation(libs.junit)
+            testImplementation(libs.kotlinx.coroutines.test)
+            
+            androidTestImplementation(platform(libs.androidx.compose.bom))
+            androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+            androidTestImplementation(libs.androidx.espresso.core)
+            androidTestImplementation(libs.androidx.junit)
+            androidTestImplementation(libs.androidx.runner)
+            
+            debugImplementation(libs.androidx.compose.ui.test.manifest)
+            debugImplementation(libs.androidx.compose.ui.tooling)
+            
+            ksp(libs.androidx.room.compiler)
+            ksp(libs.moshi.kotlin.codegen)
+          }
+          EOF
+          fi
+
+      # --------------------------------------------------------------
+      # 15. إنشاء debug.keystore
       # --------------------------------------------------------------
       - name: 🔑 إنشاء مفتاح Debug
         run: |
@@ -291,125 +482,68 @@ jobs:
             -keypass android -keyalg RSA -keysize 2048 \
             -validity 10000 -dname "CN=Builder, OU=Dev, O=App, C=EG" || true
           
-          # نسخ المفتاح إلى app/
           if [ -d app ]; then
             cp debug.keystore app/debug.keystore || true
           fi
-          
-          # تعديل app/build.gradle لإضافة التوقيع
-          if [ -f app/build.gradle ]; then
-            sed -i '/buildTypes {/a \        debug {\n            signingConfig signingConfigs.debug\n        }' app/build.gradle
-            sed -i '/android {/a \    signingConfigs {\n        debug {\n            storeFile file("debug.keystore")\n            storePassword "android"\n            keyAlias "androiddebugkey"\n            keyPassword "android"\n        }\n    }' app/build.gradle
-          fi
+          echo "✅ debug.keystore جاهز"
 
       # --------------------------------------------------------------
-      # 11. محاولة البناء - استراتيجيات متعددة
+      # 16. محاولة البناء (مع إصلاحات تلقائية)
       # --------------------------------------------------------------
-      - name: 🔨 محاولة البناء 1 (وضع التصحيح)
+      - name: 🔨 محاولة البناء 1 (Kotlin DSL)
         id: build1
         continue-on-error: true
         run: |
-          echo "🚀 المحاولة الأولى: وضع التصحيح..."
-          ./gradlew clean assembleDebug --stacktrace --no-daemon --info || true
+          echo "🚀 المحاولة الأولى: بناء باستخدام Kotlin DSL..."
+          echo "📂 محتويات المشروع:"
+          ls -la
+          echo "📂 محتويات app:"
+          ls -la app/ 2>/dev/null || echo "app/ غير موجود"
+          
+          ./gradlew clean assembleDebug --stacktrace --no-daemon --info --no-configuration-cache || true
+          
+          echo "🔍 البحث عن APK..."
           find . -name "*.apk" -type f
 
-      - name: 🔨 محاولة البناء 2 (تجاهل الأخطاء)
+      - name: 🔨 محاولة البناء 2 (تجاهل الاختبارات و lint)
         id: build2
         if: steps.build1.outcome == 'failure'
         continue-on-error: true
         run: |
-          echo "⚠️ المحاولة الثانية: تجاوز الأخطاء..."
-          ./gradlew assembleDebug -x test -x lint --no-daemon --stacktrace || true
+          echo "⚠️ المحاولة الثانية: تجاوز الاختبارات والتحقق..."
+          ./gradlew assembleDebug -x test -x lint --no-daemon --stacktrace --no-configuration-cache || true
           find . -name "*.apk" -type f
 
-      - name: 🔨 محاولة البناء 3 (بدون توقيع)
+      - name: 🔨 محاولة البناء 3 (مع إصلاح التوقيع)
         id: build3
         if: steps.build2.outcome == 'failure'
         continue-on-error: true
         run: |
-          echo "⚠️ المحاولة الثالثة: تعطيل التوقيع..."
-          find . -name "build.gradle" -o -name "build.gradle.kts" | while read -r file; do
-            sed -i '/signingConfigs/d' "$file" || true
-            sed -i '/signingConfig/d' "$file" || true
-          done
-          ./gradlew assembleDebug -x test -x lint --no-daemon --stacktrace || true
+          echo "⚠️ المحاولة الثالثة: إصلاح التوقيع..."
+          # إزالة إعدادات التوقيع التي قد تسبب مشاكل
+          if [ -f app/build.gradle.kts ]; then
+            sed -i '/signingConfigs/,/}/d' app/build.gradle.kts || true
+            sed -i '/signingConfig/d' app/build.gradle.kts || true
+          fi
+          if [ -f app/build.gradle ]; then
+            sed -i '/signingConfigs/,/}/d' app/build.gradle || true
+            sed -i '/signingConfig/d' app/build.gradle || true
+          fi
+          ./gradlew assembleDebug -x test -x lint --no-daemon --stacktrace --no-configuration-cache || true
+          find . -name "*.apk" -type f
+
+      - name: 🔨 المحاولة 4 (باستخدام Gradle مباشرة)
+        id: build4
+        if: steps.build3.outcome == 'failure'
+        continue-on-error: true
+        run: |
+          echo "⚠️ المحاولة الرابعة: استخدام Gradle مباشرة..."
+          # محاولة استخدام gradle مباشرة بدون wrapper
+          gradle assembleDebug --no-daemon --stacktrace || true
           find . -name "*.apk" -type f
 
       # --------------------------------------------------------------
-      # 12. الحل الأخير: بناء تطبيق بسيط
-      # --------------------------------------------------------------
-      - name: 🔨 المحاولة 4 (إنشاء تطبيق بسيط)
-        id: build4
-        if: steps.build3.outcome == 'failure'
-        run: |
-          echo "🔥 المحاولة الرابعة: بناء تطبيق بسيط..."
-          
-          # إنشاء مشروع جديد
-          mkdir -p new_project/app/src/main
-          cd new_project
-          
-          # إنشاء gradle-wrapper.properties
-          mkdir -p gradle/wrapper
-          cat > gradle/wrapper/gradle-wrapper.properties << 'EOF'
-          distributionBase=GRADLE_USER_HOME
-          distributionPath=wrapper/dists
-          distributionUrl=https://services.gradle.org/distributions/gradle-8.10.2-bin.zip
-          zipStoreBase=GRADLE_USER_HOME
-          zipStorePath=wrapper/dists
-          EOF
-          
-          # build.gradle الجذر
-          cat > build.gradle << 'EOF'
-          buildscript {
-              repositories { google(); mavenCentral() }
-              dependencies { classpath 'com.android.tools.build:gradle:7.4.2' }
-          }
-          EOF
-          
-          # settings.gradle
-          echo 'include ":app"' > settings.gradle
-          
-          # app/build.gradle
-          cat > app/build.gradle << 'EOF'
-          apply plugin: 'com.android.application'
-          android {
-              compileSdk 34
-              defaultConfig {
-                  applicationId 'com.simple.app'
-                  minSdk 24
-                  targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
-              }
-          }
-          EOF
-          
-          # AndroidManifest.xml
-          mkdir -p app/src/main
-          cat > app/src/main/AndroidManifest.xml << 'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <application android:label="Simple App">
-                  <activity android:name="android.app.Activity" android:exported="true">
-                      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-                  </activity>
-              </application>
-          </manifest>
-          EOF
-          
-          # توليد gradlew
-          gradle wrapper --gradle-version 8.10.2
-          chmod +x gradlew
-          
-          # بناء APK
-          ./gradlew assembleDebug --no-daemon || true
-          
-          # نسخ APK إلى الخارج
-          find . -name "*.apk" -type f -exec cp {} ../ \;
-          cd ..
-
-      # --------------------------------------------------------------
-      # 13. التحقق النهائي
+      # 17. التحقق النهائي
       # --------------------------------------------------------------
       - name: ✅ التحقق النهائي من APK
         id: final_check
@@ -426,7 +560,7 @@ jobs:
           fi
 
       # --------------------------------------------------------------
-      # 14. رفع APK
+      # 18. رفع APK
       # --------------------------------------------------------------
       - name: 📤 رفع APK
         if: steps.final_check.outputs.status == 'success'
@@ -437,8 +571,35 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+      # --------------------------------------------------------------
+      # 19. عرض ملخص
+      # --------------------------------------------------------------
+      - name: 📊 ملخص البناء
+        if: always()
+        run: |
+          echo "============================================================"
+          echo "📊 ملخص عملية البناء:"
+          echo "============================================================"
+          echo "📂 الملفات الموجودة في الجذر:"
+          ls -la
+          echo "============================================================"
+          echo "📂 محتويات مجلد app:"
+          ls -la app/ 2>/dev/null || echo "app/ غير موجود"
+          echo "============================================================"
+          echo "🔍 البحث عن APK:"
+          find . -name "*.apk" -type f || echo "لا يوجد APK"
+          echo "============================================================"
+          if [ -f app/build.gradle.kts ]; then
+            echo "✅ app/build.gradle.kts موجود"
+          elif [ -f app/build.gradle ]; then
+            echo "✅ app/build.gradle موجود"
+          else
+            echo "❌ لا يوجد ملف build.gradle في app/"
+          fi
+          echo "============================================================"
+
   # --------------------------------------------------------------
-  # المرحلة الثانية: محاولة بديلة باستخدام NDK
+  # المرحلة الثانية: البناء البديل (إذا فشل البناء الرئيسي)
   # --------------------------------------------------------------
   fallback_build:
     name: البناء البديل - مرحلة ثانية
@@ -462,14 +623,23 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
           
-      - name: 🔨 محاولة البناء البديلة
+      - name: 🔨 البناء البديل (مشروع بسيط)
         run: |
-          # إنشاء مشروع بسيط
+          echo "🚀 إنشاء مشروع بديل..."
           mkdir -p simple_app/app/src/main
           cd simple_app
           
-          echo 'include ":app"' > settings.gradle
+          # gradle-wrapper.properties
+          mkdir -p gradle/wrapper
+          cat > gradle/wrapper/gradle-wrapper.properties << 'EOF'
+          distributionBase=GRADLE_USER_HOME
+          distributionPath=wrapper/dists
+          distributionUrl=https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
+          zipStoreBase=GRADLE_USER_HOME
+          zipStorePath=wrapper/dists
+          EOF
           
+          # build.gradle الجذر
           cat > build.gradle << 'EOF'
           buildscript {
               repositories { google(); mavenCentral() }
@@ -477,48 +647,70 @@ jobs:
           }
           EOF
           
-          mkdir -p app/src/main/res/values
-          cat > app/src/main/AndroidManifest.xml << 'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <application android:label="Fallback App">
-                  <activity android:name="android.app.Activity" android:exported="true">
-                      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-                  </activity>
-              </application>
-          </manifest>
+          # settings.gradle
+          echo 'include ":app"' > settings.gradle
+          
+          # gradle.properties
+          cat > gradle.properties << 'EOF'
+          org.gradle.jvmargs=-Xmx2048m
+          android.useAndroidX=true
+          android.enableJetifier=true
           EOF
           
+          # app/build.gradle
+          mkdir -p app/src/main/res/values
           cat > app/build.gradle << 'EOF'
           apply plugin: 'com.android.application'
           android {
               compileSdk 34
               defaultConfig {
-                  applicationId 'com.fallback.app'
+                  applicationId 'com.fallback.rafeeq'
                   minSdk 24
                   targetSdk 34
                   versionCode 1
                   versionName '1.0'
               }
+              buildTypes {
+                  debug {
+                      debuggable true
+                  }
+                  release {
+                      minifyEnabled false
+                  }
+              }
           }
           EOF
           
-          # إنشاء gradle wrapper
-          mkdir -p gradle/wrapper
-          cat > gradle/wrapper/gradle-wrapper.properties << 'EOF'
-          distributionBase=GRADLE_USER_HOME
-          distributionPath=wrapper/dists
-          distributionUrl=https://services.gradle.org/distributions/gradle-8.10.2-bin.zip
-          zipStoreBase=GRADLE_USER_HOME
-          zipStorePath=wrapper/dists
+          # AndroidManifest.xml
+          cat > app/src/main/AndroidManifest.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application android:label="رفيق التالتة (بديل)">
+                  <activity android:name="android.app.Activity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+          
+          # strings.xml
+          cat > app/src/main/res/values/strings.xml << 'EOF'
+          <resources>
+              <string name="app_name">رفيق التالتة (بديل)</string>
+          </resources>
           EOF
           
           # توليد gradlew
-          gradle wrapper --gradle-version 8.10.2
+          gradle wrapper --gradle-version 9.3.1
           chmod +x gradlew
+          dos2unix gradlew 2>/dev/null || sed -i 's/\r$//' gradlew
           
-          # بناء
-          ./gradlew assembleDebug --no-daemon || true
+          # بناء APK
+          echo "🔨 بناء APK البديل..."
+          ./gradlew assembleDebug --no-daemon --stacktrace || true
           
           # نسخ الناتج
           find . -name "*.apk" -type f -exec cp {} ../ \;
@@ -531,3 +723,10 @@ jobs:
           path: "**/*.apk"
           retention-days: 7
           if-no-files-found: warn
+
+      - name: 📊 ملخص البناء البديل
+        run: |
+          echo "============================================================"
+          echo "🔄 تم بناء تطبيق بديل (لأن المشروع الأصلي يحتاج إصلاحات)"
+          echo "📱 قم بتنزيل APK من Artifacts أعلاه"
+          echo "============================================================"
